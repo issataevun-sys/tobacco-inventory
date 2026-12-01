@@ -1,7 +1,7 @@
 
 (function(){
 'use strict';
-var APP_VERSION='1.3.31',pendingWrites=0,pendingCalls=0,pendingRpc=0,updateApplying=false,updateRegistration=null,updateCandidate=null,updateDeferred=null,updateCheckedAt=0,storageReady=false;
+var APP_VERSION='1.3.32',pendingWrites=0,pendingCalls=0,pendingRpc=0,updateApplying=false,updateRegistration=null,updateCandidate=null,updateDeferred=null,updateCheckedAt=0,storageReady=false;
 var inventorySession='',inventoryName='',canManageBarcodes=false;
 var state={secret:'',bridgeUrl:'',inventoryDeviceId:'',snapshot:null,queue:[],conflict:''},db,storeKey='inventory',syncing=false,ui,active=true;
 function inventoryCreateDeviceId(){
@@ -33,7 +33,7 @@ function persist(){pendingWrites++;return new Promise(function(resolve,reject){
 async function rpc(method,payload){
  if(updateApplying)throw Error('Приложение обновляется');
  if(!navigator.onLine)throw Error('Нет интернета');
- if(!{crStaffTobaccoActive:1,crStaffTobaccoCreate:1,crStaffTobaccoSave:1,crStaffTobaccoBarcodeSave:1,crInventoryPinLogin:1,crInventoryPinLogout:1}[method])throw Error('Недоступная операция');
+ if(!{crStaffTobaccoActive:1,crStaffTobaccoCreate:1,crStaffTobaccoSave:1,crStaffTobaccoBarcodeSave:1,crInventoryPinLogin:1,crInventoryPinLogout:1,crInventoryTransferLots:1,crInventoryTransferSave:1}[method])throw Error('Недоступная операция');
  if(!state.bridgeUrl||!/^https:\/\/[a-z0-9.-]+(?:\/[^?#]*)?$/i.test(state.bridgeUrl))throw Error('Не указан адрес сервера синхронизации');
  const controller=new AbortController(),timer=setTimeout(function(){controller.abort()},65000);pendingRpc++;
  try{
@@ -125,6 +125,7 @@ async function flush(){
  }finally{syncing=false;showStatus()}
 }
 var api={
+ canManageBarcodes:function(){return canManageBarcodes===true},
  onBarcodeClose:function(){exitBarcodePage()},
  isActive:function(){return active},
  call:function(method,payload,success,failure){
@@ -134,6 +135,11 @@ var api={
     if(!state.secret)throw Error('Устройство не активировано');
     if(!inventorySession)throw Error('Требуется вход по PIN');
     if(method==='crStaffTobaccoBarcodeSave'&&!canManageBarcodes)throw Error('Добавлять штрихкоды может только владелец');
+    if(method==='crInventoryTransferLots'||method==='crInventoryTransferSave'){
+     if(!canManageBarcodes)throw Error('Только для владельца');
+     if(!navigator.onLine)throw Error('Для передачи требуется интернет');
+     success(await rpc(method,payload));return;
+    }
     if(method==='crStaffTobaccoActive'){
      if(!state.queue.length&&navigator.onLine){
       try{state.snapshot=await rpc(method,{});await persist()}
@@ -377,6 +383,7 @@ function exitBarcodePage(){
  document.getElementById('status').hidden=false;
 }
 document.getElementById('barcodeBack').onclick=exitBarcodePage;
+document.getElementById('transferTrigger').onclick=function(){if(ui&&inventorySession&&canManageBarcodes)ui.openTransfer()};
 document.getElementById('barcodeTrigger').onclick=function(){
  if(!ui||!inventorySession||!canManageBarcodes)return;
  document.getElementById('staffBar').hidden=true;
